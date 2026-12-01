@@ -168,6 +168,7 @@ export type Order = {
 
 export type StoreState = {
   products: Product[];
+  categoryPages: Partial<Record<Category, CategoryProductPage>>;
   coupons: Coupon[];
   cart: CartItem[];
   wishlist: string[];
@@ -176,6 +177,15 @@ export type StoreState = {
   loading: boolean;
   loadingMoreProducts: boolean;
   hasMoreProducts: boolean;
+};
+
+export type CategoryProductPage = {
+  products: Product[];
+  loading: boolean;
+  loadingMoreProducts: boolean;
+  hasMoreProducts: boolean;
+  offset: number;
+  error: boolean;
 };
 
 export const WHATSAPP_NUMBER = "918903206428";
@@ -270,6 +280,7 @@ function toProduct(row: ProductRow, reviews: Review[]): Product {
 /* ---------- state ---------- */
 const initial: StoreState = {
   products: [],
+  categoryPages: {},
   coupons: [],
   cart: [],
   wishlist: [],
@@ -474,6 +485,83 @@ export async function loadMoreProducts(): Promise<void> {
   } catch (error) {
     setState((s) => ({ ...s, loadingMoreProducts: false }));
     throw error;
+  }
+}
+
+export async function loadCategoryProducts(category: Category, append = false): Promise<void> {
+  const current = state.categoryPages[category] ?? {
+    products: [],
+    loading: false,
+    loadingMoreProducts: false,
+    hasMoreProducts: true,
+    offset: 0,
+    error: false,
+  };
+  if (
+    current.loading ||
+    current.loadingMoreProducts ||
+    (append && !current.hasMoreProducts) ||
+    (!append && current.products.length > 0)
+  ) return;
+
+  const offset = append ? current.offset : 0;
+  setState((s) => ({
+    ...s,
+    categoryPages: {
+      ...s.categoryPages,
+      [category]: {
+        ...current,
+        loading: !append,
+        loadingMoreProducts: append,
+        error: false,
+      },
+    },
+  }));
+
+  try {
+    const { data, error } = await supabase
+      .from("products")
+      .select(PRODUCT_COLUMNS)
+      .eq("category", category)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + PRODUCTS_PAGE_SIZE - 1);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as ProductRow[];
+    const ids = rows.map((product) => product.id);
+    const { data: reviewRows } = ids.length
+      ? await supabase.from("reviews").select(REVIEW_COLUMNS).in("product_id", ids)
+      : { data: [] };
+    const reviews = normalizeReviews((reviewRows ?? []) as ReviewRow[]);
+    const incoming = rows.map((row) => toProduct(row, reviews.get(row.id) ?? []));
+    setState((s) => {
+      const previous = s.categoryPages[category] ?? current;
+      return {
+        ...s,
+        categoryPages: {
+          ...s.categoryPages,
+          [category]: {
+            products: append ? mergeProducts(previous.products, incoming) : incoming,
+            loading: false,
+            loadingMoreProducts: false,
+            hasMoreProducts: rows.length === PRODUCTS_PAGE_SIZE,
+            offset: offset + rows.length,
+            error: false,
+          },
+        },
+      };
+    });
+  } catch {
+    setState((s) => {
+      const previous = s.categoryPages[category] ?? current;
+      return {
+        ...s,
+        categoryPages: {
+          ...s.categoryPages,
+          [category]: { ...previous, loading: false, loadingMoreProducts: false, error: true },
+        },
+      };
+    });
+    throw new Error(`Could not load ${category} products.`);
   }
 }
 

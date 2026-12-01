@@ -1,14 +1,42 @@
 import { Link } from "@tanstack/react-router";
 import { Heart, Star } from "lucide-react";
-import { useEffect, useState } from "react";
-import { avgRating, discountPct, inr, toggleWishlist, useStore, type Product } from "@/lib/store";
+import { useEffect, useRef, useState } from "react";
+import { avgRating, discountPct, ensureProductImages, inr, toggleWishlist, useStore, type Product } from "@/lib/store";
 
 export function ProductImage({ product, className }: { product: Product; className?: string }) {
   const src = product.images?.[0];
   const [broken, setBroken] = useState(false);
+  const imageArea = useRef<HTMLDivElement>(null);
 
   // A newly saved photo replaces a previously broken one — retry rendering it.
   useEffect(() => setBroken(false), [src]);
+
+  useEffect(() => {
+    if (src || !imageArea.current) return;
+    const target = imageArea.current;
+    let active = true;
+    const loadImages = () => {
+      void ensureProductImages(product.id).catch(() => undefined);
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      loadImages();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          if (active) loadImages();
+        }
+      },
+      { rootMargin: "500px" },
+    );
+    observer.observe(target);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [product.id, src]);
 
   if (src && !broken) {
     return (
@@ -25,6 +53,7 @@ export function ProductImage({ product, className }: { product: Product; classNa
   }
   return (
     <div
+      ref={imageArea}
       className={`flex h-full w-full items-center justify-center bg-secondary ${className ?? ""}`}
     >
       <span className="line-clamp-3 px-2 text-center font-display text-[11px] font-semibold leading-tight text-muted-foreground sm:text-sm">

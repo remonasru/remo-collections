@@ -12,3 +12,4 @@
 ## Architecture Rules
 - Use manifest-only metadata for app installation; add app-shell service workers only when offline use is explicitly requested, because installed-app support does not require offline caching.
 - Save product additions, edits, stock changes, and deletions immediately by product ID; keep coupon and APK-setting drafts staged for the shared Save Changes action to avoid catalog-wide writes.
+- Keep storefront catalog reads paginated and defer product image arrays until cards approach view or a product is opened, because catalog images are stored as large base64 payloads.
