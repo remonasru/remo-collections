@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { ShieldCheck, Truck, Sparkles } from "lucide-react";
 import heroImg from "@/assets/hero.jpg";
 import catMen from "@/assets/cat-men.jpg";
@@ -8,7 +9,7 @@ import catAccessories from "@/assets/cat-accessories.jpg";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGridSkeleton } from "@/components/ProductGridSkeleton";
 import { LoadMoreProducts } from "@/components/LoadMoreProducts";
-import { CATEGORIES, CATEGORY_HEADINGS, CATEGORY_LABELS, useStore } from "@/lib/store";
+import { CATEGORIES, CATEGORY_HEADINGS, CATEGORY_LABELS, refreshCatalog, useStore } from "@/lib/store";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -39,8 +40,12 @@ const catImages: Record<string, string> = {
 };
 
 function Home() {
-  const { products, loading } = useStore();
+  const { products, loading, catalogLoaded } = useStore();
   const featured = [...products].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
+
+  useEffect(() => {
+    if (!loading && !catalogLoaded) void refreshCatalog();
+  }, [catalogLoaded, loading]);
 
   return (
     <div>

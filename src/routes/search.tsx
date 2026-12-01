@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGridSkeleton } from "@/components/ProductGridSkeleton";
 import { LoadMoreProducts } from "@/components/LoadMoreProducts";
-import { useStore } from "@/lib/store";
+import { refreshCatalog, useStore } from "@/lib/store";
 
 export const Route = createFileRoute("/search")({
   validateSearch: (search: Record<string, unknown>) => ({ q: String(search["q"] ?? "") }),
@@ -22,7 +23,10 @@ export const Route = createFileRoute("/search")({
 
 function SearchPage() {
   const { q } = Route.useSearch();
-  const { products, loading, hasMoreProducts } = useStore();
+  const { products, loading, hasMoreProducts, catalogLoaded } = useStore();
+  useEffect(() => {
+    if (!loading && !catalogLoaded) void refreshCatalog();
+  }, [catalogLoaded, loading]);
   const term = q.trim().toLowerCase();
   const items = term
     ? products.filter(

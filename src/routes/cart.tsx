@@ -52,7 +52,7 @@ export const Route = createFileRoute("/cart")({
 });
 
 function CartPage() {
-  const { cart, products } = useStore();
+  const { cart, products, categoryPages } = useStore();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", address: "", phone: "", payment: "COD" as "COD" | "UPI" });
   const [done, setDone] = useState<{ wa: string; upi: string | null } | null>(null);
@@ -64,8 +64,12 @@ function CartPage() {
   // Clear any pending WhatsApp hand-off so a page change can't fire it after unmount.
   useEffect(() => () => window.clearTimeout(waTimerRef.current), []);
 
+  const productById = new Map(products.map((product) => [product.id, product]));
+  Object.values(categoryPages).forEach((page) => {
+    page?.products.forEach((product) => productById.set(product.id, product));
+  });
   const rows = cart
-    .map((c) => ({ item: c, product: products.find((p) => p.id === c.productId) }))
+    .map((c) => ({ item: c, product: productById.get(c.productId) }))
     .filter((r) => r.product);
 
   const subtotal = rows.reduce((a, r) => a + r.product!.price * r.item.qty, 0);

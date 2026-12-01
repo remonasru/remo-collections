@@ -19,8 +19,12 @@ export const Route = createFileRoute("/wishlist")({
 });
 
 function WishlistPage() {
-  const { products, wishlist, loading } = useStore();
-  const items = products.filter((p) => wishlist.includes(p.id));
+  const { products, wishlist, loading, categoryPages } = useStore();
+  const productById = new Map(products.map((product) => [product.id, product]));
+  Object.values(categoryPages).forEach((page) => {
+    page?.products.forEach((product) => productById.set(product.id, product));
+  });
+  const items = [...productById.values()].filter((product) => wishlist.includes(product.id));
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">

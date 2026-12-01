@@ -175,6 +175,7 @@ export type StoreState = {
   orders: Order[];
   apkUrl: string;
   loading: boolean;
+  catalogLoaded: boolean;
   loadingMoreProducts: boolean;
   hasMoreProducts: boolean;
 };
@@ -287,6 +288,7 @@ const initial: StoreState = {
   orders: [],
   apkUrl: "",
   loading: true,
+  catalogLoaded: false,
   loadingMoreProducts: false,
   hasMoreProducts: true,
 };
@@ -390,6 +392,21 @@ async function flushProductImageLoads() {
       products: s.products.map((product) =>
         imagesById.has(product.id) ? { ...product, images: imagesById.get(product.id) ?? [] } : product,
       ),
+      categoryPages: Object.fromEntries(
+        Object.entries(s.categoryPages).map(([category, page]) => [
+          category,
+          page
+            ? {
+                ...page,
+                products: page.products.map((product) =>
+                  imagesById.has(product.id)
+                    ? { ...product, images: imagesById.get(product.id) ?? [] }
+                    : product,
+                ),
+              }
+            : page,
+        ]),
+      ) as Partial<Record<Category, CategoryProductPage>>,
     }));
     batch.forEach(([, callbacks]) => callbacks.forEach(({ resolve }) => resolve()));
   } catch (error) {
@@ -410,24 +427,27 @@ export function ensureProductImages(id: string): Promise<void> {
   });
 }
 
-export function refreshCatalog(): Promise<void> {
+export function refreshCatalog(includeProducts = true): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
   fetching ??= (async () => {
     try {
-      const [{ data: prodRows, error: pErr }, { data: coupRows }, { data: appSettings }] =
-        await Promise.all([
-          supabase
+      const productQuery = includeProducts
+        ? supabase
             .from("products")
             .select(PRODUCT_COLUMNS)
             .order("created_at", { ascending: false })
-            .range(0, PRODUCTS_PAGE_SIZE - 1),
+            .range(0, PRODUCTS_PAGE_SIZE - 1)
+        : Promise.resolve({ data: null, error: null });
+      const [{ data: prodRows, error: pErr }, { data: coupRows }, { data: appSettings }] =
+        await Promise.all([
+          productQuery,
           supabase.from("coupons").select("id,code,discount_type,discount_value,min_order,active"),
           supabase.from("app_settings").select("value").eq("key", "apk_url").maybeSingle(),
         ]);
       if (pErr) throw new Error(pErr.message);
       const rows = (prodRows ?? []) as ProductRow[];
       const productIds = rows.map((product) => product.id);
-      const { data: revRows } = productIds.length
+      const { data: revRows } = includeProducts && productIds.length
         ? await supabase.from("reviews").select(REVIEW_COLUMNS).in("product_id", productIds)
         : { data: [] };
       const byProduct = normalizeReviews((revRows ?? []) as ReviewRow[]);
@@ -436,14 +456,17 @@ export function refreshCatalog(): Promise<void> {
       );
       const coupons = ((coupRows ?? []) as CouponRow[]).map(toCoupon);
       const apkUrl = appSettings?.value ?? "";
-      productOffset = Math.max(productOffset, rows.length);
+      if (includeProducts) productOffset = Math.max(productOffset, rows.length);
       // Never clobber unsaved admin edits.
       // Admins hold the full list (including inactive coupons) — don't overwrite it.
       if (!dirty)
         setState((s) => ({
           ...s,
-          products: mergeProducts(s.products, products),
-          hasMoreProducts: s.hasMoreProducts && rows.length === PRODUCTS_PAGE_SIZE,
+          products: includeProducts ? mergeProducts(s.products, products) : s.products,
+          catalogLoaded: includeProducts || s.catalogLoaded,
+          hasMoreProducts: includeProducts
+            ? s.hasMoreProducts && rows.length === PRODUCTS_PAGE_SIZE
+            : s.hasMoreProducts,
           coupons: couponsLoaded ? s.coupons : coupons,
           apkUrl,
           loading: false,
@@ -590,15 +613,20 @@ function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   loadBasket();
-  void refreshCatalog().then(() =>
+  const isCategoryListing = /^\/category\/[^/]+/.test(window.location.pathname);
+  void refreshCatalog(!isCategoryListing).then(() =>
     ensureProductsLoaded([
       ...state.cart.map((item) => item.productId),
       ...state.wishlist,
     ]).catch(() => undefined),
   );
-  window.addEventListener("focus", () => void refreshCatalog());
+  window.addEventListener("focus", () =>
+    void refreshCatalog(!/^\/category\/[^/]+/.test(window.location.pathname)),
+  );
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void refreshCatalog();
+    if (document.visibilityState === "visible") {
+      void refreshCatalog(!/^\/category\/[^/]+/.test(window.location.pathname));
+    }
   });
 }
 

@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { PackageSearch } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGridSkeleton } from "@/components/ProductGridSkeleton";
 import { LoadMoreProducts } from "@/components/LoadMoreProducts";
@@ -13,7 +13,7 @@ import {
   type Filters,
   type SortKey,
 } from "@/components/ProductFilters";
-import { CATEGORIES, CATEGORY_HEADINGS, CATEGORY_LABELS, useStore, type Category } from "@/lib/store";
+import { CATEGORIES, CATEGORY_HEADINGS, CATEGORY_LABELS, loadCategoryProducts, useStore, type Category } from "@/lib/store";
 
 export const Route = createFileRoute("/category/$slug")({
   loader: ({ params }) => {
@@ -45,9 +45,17 @@ export const Route = createFileRoute("/category/$slug")({
 
 function CategoryPage() {
   const { category } = Route.useLoaderData() as { category: Category };
-  const { products, loading, hasMoreProducts } = useStore();
+  const { categoryPages } = useStore();
+  const categoryPage = categoryPages[category];
+  const products = categoryPage?.products ?? [];
+  const loading = categoryPage?.loading ?? true;
+  const hasMoreProducts = categoryPage?.hasMoreProducts ?? true;
   const [sort, setSort] = useState<SortKey>("new");
   const [filters, setFilters] = useState<Filters>(emptyFilters());
+
+  useEffect(() => {
+    void loadCategoryProducts(category).catch(() => undefined);
+  }, [category]);
 
   const items = useMemo(
     () => applyFilters(products.filter((p) => p.category === category), filters, sort),
@@ -98,6 +106,8 @@ function CategoryPage() {
 
           {loading && products.length === 0 ? (
             <div className="mt-6"><ProductGridSkeleton /></div>
+          ) : categoryPage?.error && products.length === 0 ? (
+            <div role="alert" className="mt-10 text-center text-sm text-destructive">Products could not be loaded. Please try again.</div>
           ) : items.length === 0 && products.length > 0 && !hasMoreProducts ? (
             <div className="mt-10 flex flex-col items-center rounded-xl border border-dashed border-border bg-card p-10 text-center">
               <PackageSearch className="h-12 w-12 text-muted-foreground" />
@@ -120,7 +130,9 @@ function CategoryPage() {
               ))}
             </div>
           )}
-          {!loading && products.length > 0 && <LoadMoreProducts />}
+          {!loading && products.length > 0 && <LoadMoreProducts category={category} />}
+          {categoryPage?.error && products.length > 0 && <LoadMoreProducts category={category} />}
+          {categoryPage?.error && products.length === 0 && <LoadMoreProducts category={category} />}
         </div>
       </div>
     </div>
