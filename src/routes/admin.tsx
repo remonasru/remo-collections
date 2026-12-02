@@ -30,6 +30,7 @@ import {
   inr,
   loadOrders,
   loadAllProducts,
+  ensureProductImages,
   OCCASIONS,
   RECIPIENTS,
   setAdminPass,
@@ -651,7 +652,19 @@ function Inventory() {
       <div className="space-y-3">
         {products.length === 0 && <p className="text-muted-foreground">No products yet.</p>}
         {products.map((p) => (
-          <InventoryProductCard key={p.id} product={p} onEdit={() => setEditingProduct(p)} />
+          <InventoryProductCard
+            key={p.id}
+            product={p}
+            onEdit={() => {
+              void ensureProductImages(p.id)
+                .then((images) => setEditingProduct({ ...p, images }))
+                .catch((error) => {
+                  console.error(`[Admin] Could not load images for ${p.id}`, error);
+                  toast.error("Product photos could not be loaded. You can still edit the product.");
+                  setEditingProduct(p);
+                });
+            }}
+          />
         ))}
       </div>
       {editingProduct && (

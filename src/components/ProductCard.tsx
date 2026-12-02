@@ -29,7 +29,7 @@ export function ProductImage({ product, className }: { product: Product; classNa
           if (active) loadImages();
         }
       },
-      { rootMargin: "500px" },
+      { rootMargin: "200px" },
     );
     observer.observe(target);
     return () => {

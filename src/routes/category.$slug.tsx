@@ -55,7 +55,7 @@ function CategoryPage() {
 
   useEffect(() => {
     void loadCategoryProducts(category).catch(() => undefined);
-  }, [category]);
+  }, [category, categoryPage?.offset]);
 
   const items = useMemo(
     () => applyFilters(products.filter((p) => p.category === category), filters, sort),
@@ -108,6 +108,11 @@ function CategoryPage() {
             <div className="mt-6"><ProductGridSkeleton /></div>
           ) : categoryPage?.error && products.length === 0 ? (
             <div role="alert" className="mt-10 text-center text-sm text-destructive">Products could not be loaded. Please try again.</div>
+          ) : items.length === 0 && products.length === 0 ? (
+            <div className="mt-10 flex flex-col items-center rounded-xl border border-dashed border-border bg-card p-10 text-center">
+              <PackageSearch className="h-12 w-12 text-muted-foreground" />
+              <p className="mt-4 font-display text-lg font-bold">No products in this collection yet</p>
+            </div>
           ) : items.length === 0 && products.length > 0 && !hasMoreProducts ? (
             <div className="mt-10 flex flex-col items-center rounded-xl border border-dashed border-border bg-card p-10 text-center">
               <PackageSearch className="h-12 w-12 text-muted-foreground" />

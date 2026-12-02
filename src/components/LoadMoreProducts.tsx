@@ -1,8 +1,7 @@
-import { useStore, loadMoreProducts } from "@/lib/store";
+import { loadCategoryProducts, loadMoreProducts, useStore, type Category } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
-import { loadCategoryProducts, type Category } from "@/lib/store";
 
 export function LoadMoreProducts({ category }: { category?: Category }) {
   const { hasMoreProducts, loading, loadingMoreProducts, categoryPages } = useStore();

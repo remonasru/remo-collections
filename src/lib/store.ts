@@ -243,6 +243,16 @@ export function toCoupon(row: CouponRow): Coupon {
   };
 }
 
+function cachedProductImages(id: string): string[] {
+  const globalProduct = state.products.find((product) => product.id === id);
+  if (globalProduct?.images.length) return globalProduct.images;
+  for (const page of Object.values(state.categoryPages)) {
+    const categoryProduct = page?.products.find((product) => product.id === id);
+    if (categoryProduct?.images.length) return categoryProduct.images;
+  }
+  return [];
+}
+
 type ReviewRow = {
   id: string;
   product_id: string;
@@ -271,7 +281,9 @@ function toProduct(row: ProductRow, reviews: Review[]): Product {
     fabric: row.fabric ?? "",
     recipient: row.recipient ?? "",
     occasion: row.occasion ?? "",
-    images: (row.images ?? []).filter((i) => typeof i === "string" && i),
+    images: (row.images ?? []).filter((i) => typeof i === "string" && i).length
+      ? (row.images ?? []).filter((i) => typeof i === "string" && i)
+      : cachedProductImages(row.id),
     inStock: row.in_stock !== false,
     reviews,
     createdAt: new Date(row.created_at).getTime() || Date.now(),
@@ -346,7 +358,7 @@ function setBasket(updater: (s: StoreState) => StoreState) {
 let fetching: Promise<void> | null = null;
 let productOffset = 0;
 const loadedImageIds = new Set<string>();
-const pendingImageLoads = new Map<string, { resolve: () => void; reject: (error: unknown) => void }[]>();
+const pendingImageLoads = new Map<string, { resolve: (images: string[]) => void; reject: (error: unknown) => void }[]>();
 let imageLoadTimer: ReturnType<typeof setTimeout> | undefined;
 
 function normalizeReviews(rows: ReviewRow[] | null | undefined): Map<string, Review[]> {
@@ -408,16 +420,19 @@ async function flushProductImageLoads() {
         ]),
       ) as Partial<Record<Category, CategoryProductPage>>,
     }));
-    batch.forEach(([, callbacks]) => callbacks.forEach(({ resolve }) => resolve()));
+    batch.forEach(([id, callbacks]) =>
+      callbacks.forEach(({ resolve }) => resolve(imagesById.get(id) ?? [])),
+    );
   } catch (error) {
     batch.forEach(([, callbacks]) => callbacks.forEach(({ reject }) => reject(error)));
   }
 }
 
-export function ensureProductImages(id: string): Promise<void> {
-  if (loadedImageIds.has(id) || state.products.find((product) => product.id === id)?.images.length) {
+export function ensureProductImages(id: string): Promise<string[]> {
+  const cachedImages = cachedProductImages(id);
+  if (loadedImageIds.has(id) || cachedImages.length) {
     loadedImageIds.add(id);
-    return Promise.resolve();
+    return Promise.resolve(cachedImages);
   }
   return new Promise((resolve, reject) => {
     const callbacks = pendingImageLoads.get(id) ?? [];
@@ -429,6 +444,9 @@ export function ensureProductImages(id: string): Promise<void> {
 
 export function refreshCatalog(includeProducts = true): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
+  if (includeProducts && !state.catalogLoaded && !state.loading) {
+    setState((s) => ({ ...s, loading: true }));
+  }
   fetching ??= (async () => {
     try {
       const productQuery = includeProducts
@@ -524,7 +542,7 @@ export async function loadCategoryProducts(category: Category, append = false): 
     current.loading ||
     current.loadingMoreProducts ||
     (append && !current.hasMoreProducts) ||
-    (!append && current.products.length > 0)
+    (!append && (current.products.length > 0 || (!current.hasMoreProducts && !current.error)))
   ) return;
 
   const offset = append ? current.offset : 0;
@@ -755,20 +773,81 @@ export async function addProduct(p: Omit<Product, "id" | "reviews" | "createdAt"
     },
   });
   productOffset += 1;
-  setState((s) => ({ ...s, products: [product, ...s.products] }));
+  setState((s) => {
+    const categoryPage = s.categoryPages[product.category];
+    return {
+      ...s,
+      products: [product, ...s.products],
+      categoryPages: categoryPage
+        ? {
+            ...s.categoryPages,
+            [product.category]: {
+              ...categoryPage,
+              products: [product, ...categoryPage.products].sort((a, b) => b.createdAt - a.createdAt),
+              offset: categoryPage.offset + 1,
+            },
+          }
+        : s.categoryPages,
+    };
+  });
 }
 
 /** Applies a product patch locally without staging — used after a direct single-row save. */
 export function applySavedProduct(id: string, patch: Partial<Product>) {
-  setState((s) => ({
-    ...s,
-    products: s.products.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-  }));
+  setState((s) => {
+    const existing = s.products.find((product) => product.id === id);
+    const updated = existing ? { ...existing, ...patch } : null;
+    const categoryPages = { ...s.categoryPages };
+    for (const category of CATEGORIES) {
+      const page = categoryPages[category];
+      if (!page) continue;
+      if (patch.category && existing && patch.category !== existing.category && category === patch.category) {
+        delete categoryPages[category];
+        continue;
+      }
+      const index = page.products.findIndex((product) => product.id === id);
+      if (index < 0) continue;
+      if (!updated || updated.category !== category) {
+        categoryPages[category] = {
+          ...page,
+          products: page.products.filter((product) => product.id !== id),
+          offset: Math.max(0, page.offset - 1),
+          hasMoreProducts: true,
+        };
+      } else {
+        categoryPages[category] = {
+          ...page,
+          products: page.products.map((product) => (product.id === id ? updated : product)),
+        };
+      }
+    }
+    return {
+      ...s,
+      products: s.products.map((product) => (product.id === id ? { ...product, ...patch } : product)),
+      categoryPages,
+    };
+  });
 }
 
 export async function deleteProduct(id: string) {
   await deleteProductRecord({ data: { pass: adminPass, id } });
-  setState((s) => ({ ...s, products: s.products.filter((p) => p.id !== id) }));
+  setState((s) => {
+    const categoryPages = { ...s.categoryPages };
+    for (const category of CATEGORIES) {
+      const page = categoryPages[category];
+      if (!page?.products.some((product) => product.id === id)) continue;
+      categoryPages[category] = {
+        ...page,
+        products: page.products.filter((product) => product.id !== id),
+        offset: Math.max(0, page.offset - 1),
+      };
+    }
+    return {
+      ...s,
+      products: s.products.filter((product) => product.id !== id),
+      categoryPages,
+    };
+  });
   setBasket((s) => ({
     ...s,
     cart: s.cart.filter((c) => c.productId !== id),
