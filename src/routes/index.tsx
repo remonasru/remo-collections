@@ -41,7 +41,7 @@ const catImages: Record<string, string> = {
 
 function Home() {
   const { products, loading, catalogLoaded } = useStore();
-  const featured = [...products].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
+  const featured = [...products].sort((a, b) => b.createdAt - a.createdAt);
 
   useEffect(() => {
     if (!loading && !catalogLoaded) void refreshCatalog();
@@ -154,7 +154,7 @@ function Home() {
       <section className="mx-auto max-w-7xl px-4 py-10">
         <h2 className="font-display text-2xl font-bold">Latest arrivals</h2>
         {loading && products.length === 0 ? (
-          <div className="mt-4"><ProductGridSkeleton className="grid-cols-2 gap-4 md:grid-cols-4" /></div>
+          <div className="mt-4"><ProductGridSkeleton className="grid-cols-2 gap-4 md:grid-cols-4" count={16} /></div>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
             {featured.map((p) => <ProductCard key={p.id} product={p} />)}
